@@ -1,5 +1,43 @@
 {
-  "categories": [],
-  "offers": [],
-  "items": []
+  "items": [
+    {
+      "id": 1796903306590,
+      "name": {
+        "it": "Spritz",
+        "en": "Spritz"
+      },
+      "desc": {
+        "it": "Aperol/Campari",
+        "en": "Aperol/Campari"
+      },
+      "price": 10,
+      "category": "cat-1796903320801",
+      "tag": {
+      }
+    }
+  ],
+  "categories": [
+    {
+      "id": "cat-1796903320801",
+      "name": {
+        "it": "Cocktail",
+        "en": "Cocktail"
+      }
+    }
+  ],
+  "offers": [
+    {
+      "id": 1796903267623,
+      "title": {
+        "it": "All You Can Eat",
+        "en": "All You Can Eat"
+      },
+      "desc": {
+        "it": "1 Drink + Buffet",
+        "en": "1 Drink + Buffet"
+      },
+      "until": "",
+      "price": 15
+    }
+  ]
 }

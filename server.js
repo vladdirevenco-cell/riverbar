@@ -7,6 +7,7 @@ const ROOT = __dirname;
 const DATA_DIR = process.env.RIVER_DATA_DIR || ROOT;
 const DATA_FILE = path.join(DATA_DIR, 'river-menu-data.json');
 const SEED_FILE = path.join(ROOT, 'river-menu-data.json');
+const PHOTO_DIR = process.env.RIVER_PHOTO_DIR || path.join(DATA_DIR, 'uploads');
 const PORT = Number(process.env.PORT || 8080);
 const HOST = process.env.HOST || '0.0.0.0';
 const PASSWORD_SALT = Buffer.from('084ca5cd8ac40d5c1c5d1445230665a4', 'hex');
@@ -51,19 +52,28 @@ async function readMenu() {
     if (error.code !== 'ENOENT') throw error;
     const seed = await fs.readFile(SEED_FILE, 'utf8');
     await fs.mkdir(DATA_DIR, { recursive: true });
-    await fs.writeFile(DATA_FILE, seed, { mode: 0o600 });
+    await writeAtomic(DATA_FILE, seed);
     return JSON.parse(seed);
   }
 }
+async function writeAtomic(file, contents) {
+  const temp = `${file}.${process.pid}.tmp`;
+  await fs.writeFile(temp, contents, { mode: 0o600 });
+  await fs.rename(temp, file);
+}
 async function writeMenu(menu) {
   await fs.mkdir(DATA_DIR, { recursive: true });
-  const temp = `${DATA_FILE}.${process.pid}.tmp`;
-  await fs.writeFile(temp, JSON.stringify(menu, null, 2), { mode: 0o600 });
-  await fs.rename(temp, DATA_FILE);
+  let previous = { items: [] };
+  try { previous = JSON.parse(await fs.readFile(DATA_FILE, 'utf8')); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  await writeAtomic(DATA_FILE, JSON.stringify(menu, null, 2));
+  const kept = new Set(menu.items.map(item => item.photo).filter(Boolean));
+  const obsolete = new Set((previous.items || []).map(item => item.photo).filter(photo => photo && /^\/uploads\/[a-f0-9-]+\.jpg$/.test(photo) && !kept.has(photo)));
+  await Promise.all([...obsolete].map(photo => fs.unlink(path.join(PHOTO_DIR, path.basename(photo))).catch(error => { if (error.code !== 'ENOENT') throw error; })));
 }
 function validMenu(data) {
   return data && Array.isArray(data.items) && Array.isArray(data.categories) && Array.isArray(data.offers)
-    && data.items.length <= 500 && data.categories.length <= 100 && data.offers.length <= 100;
+    && data.items.length <= 500 && data.categories.length <= 100 && data.offers.length <= 100
+    && data.items.every(item => !item.photo || (typeof item.photo === 'string' && /^\/uploads\/[a-f0-9-]+\.jpg$/.test(item.photo)));
 }
 function staticFile(res, filename, contentType) {
   fs.readFile(path.join(ROOT, filename)).then(body => {
@@ -76,7 +86,7 @@ http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   try {
     if (url.pathname === '/api/menu' && req.method === 'GET') return send(res, 200, await readMenu());
-    if (['/api/login', '/api/logout', '/api/menu'].includes(url.pathname) && !checkOrigin(req)) return send(res, 403, { error: 'Invalid origin' });
+    if (['/api/login', '/api/logout', '/api/menu', '/api/photos'].includes(url.pathname) && !checkOrigin(req)) return send(res, 403, { error: 'Invalid origin' });
 
     if (url.pathname === '/api/login' && req.method === 'POST') {
       const ip = req.socket.remoteAddress || 'unknown';
@@ -100,12 +110,33 @@ http.createServer(async (req, res) => {
       const id = getSession(req); if (id) sessions.delete(id);
       return send(res, 200, { ok: true }, { 'Set-Cookie': 'river_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' });
     }
+    if (url.pathname === '/api/photos' && req.method === 'POST') {
+      if (!getSession(req)) return send(res, 401, { error: 'Sign in required' });
+      const body = await bodyJson(req, 7 * 1024 * 1024);
+      const match = /^data:image\/jpeg;base64,([A-Za-z0-9+/]+={0,2})$/.exec(String(body.image || ''));
+      if (!match) return send(res, 400, { error: 'Only JPEG images are accepted' });
+      const image = Buffer.from(match[1], 'base64');
+      if (image.length < 4 || image.length > 5 * 1024 * 1024 || image[0] !== 0xff || image[1] !== 0xd8 || image[2] !== 0xff) {
+        return send(res, 400, { error: 'Invalid image or image exceeds 5 MB' });
+      }
+      await fs.mkdir(PHOTO_DIR, { recursive: true });
+      const filename = `${crypto.randomUUID()}.jpg`;
+      await fs.writeFile(path.join(PHOTO_DIR, filename), image, { flag: 'wx', mode: 0o644 });
+      return send(res, 201, { photo: `/uploads/${filename}` });
+    }
     if (url.pathname === '/api/menu' && req.method === 'PUT') {
       if (!getSession(req)) return send(res, 401, { error: 'Sign in required' });
       const menu = await bodyJson(req);
       if (!validMenu(menu)) return send(res, 400, { error: 'Invalid menu data' });
       await writeMenu(menu);
       return send(res, 200, { ok: true });
+    }
+    const photoMatch = /^\/uploads\/([a-f0-9-]+\.jpg)$/.exec(url.pathname);
+    if (photoMatch && req.method === 'GET') {
+      const filename = photoMatch[1];
+      const body = await fs.readFile(path.join(PHOTO_DIR, filename));
+      res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' });
+      return res.end(body);
     }
     if (url.pathname === '/' || url.pathname === '/bar-menu.html') return staticFile(res, 'bar-menu.html', 'text/html; charset=utf-8');
     if (url.pathname === '/river-logo.jpg') return staticFile(res, 'river-logo.jpg', 'image/jpeg');
