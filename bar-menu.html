@@ -69,7 +69,7 @@ $('#adminOpen').onclick=open;$('#close').onclick=close;overlay.addEventListener(
 </script>
 <script>
 ui.localHint=['Le modifiche vengono salvate sul server RIVER.','Changes are saved on the RIVER server.'];
-ui.demoHint=['Accesso protetto dal server RIVER.','Sign-in is protected by the RIVER server.'];
+ui.demoHint=['Staff RIVER.','Staff RIVER.'];
 ui.moveUp=['Sposta su','Move up'];ui.moveDown=['Sposta giù','Move down'];
 const renderAdminWithoutSort=renderAdmin;
 renderAdmin=function(){renderAdminWithoutSort();$('#adminItems').querySelectorAll('.item-admin').forEach(row=>{const editButton=row.querySelector('[data-edit]'),id=editButton.dataset.edit,index=items.findIndex(x=>String(x.id)===id),category=items[index]?.category;let previous=-1,next=-1;for(let i=index-1;i>=0;i--)if(items[i].category===category){previous=i;break}for(let i=index+1;i<items.length;i++)if(items[i].category===category){next=i;break}const actions=row.querySelector('.item-admin-actions'),up=document.createElement('button'),down=document.createElement('button');up.type=down.type='button';up.className=down.className='small-btn move-btn';up.textContent='↑';down.textContent='↓';up.setAttribute('aria-label',t('moveUp'));down.setAttribute('aria-label',t('moveDown'));up.title=t('moveUp');down.title=t('moveDown');up.disabled=previous<0;down.disabled=next<0;up.onclick=()=>{if(previous<0)return;[items[index],items[previous]]=[items[previous],items[index]];save()};down.onclick=()=>{if(next<0)return;[items[index],items[next]]=[items[next],items[index]];save()};actions.prepend(down);actions.prepend(up)})};
